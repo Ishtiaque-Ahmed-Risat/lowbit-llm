@@ -31,7 +31,7 @@ train() {
         --quant="$quant" --out_dir="results/$quant" \
         --batch_size="$BATCH_SIZE" --max_iters="$STEPS" --lr_decay_iters="$STEPS" \
         --eval_interval="$EVAL_INTERVAL" --eval_iters="$EVAL_ITERS" --log_interval="$LOG_INTERVAL" \
-        --compile=False 2>&1 | tee "results/$quant/log.txt"
+        --log_flip_rate=True --compile=False 2>&1 | tee "results/$quant/log.txt"
 }
 
 case "${1:-}" in

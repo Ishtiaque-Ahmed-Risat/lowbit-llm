@@ -38,6 +38,7 @@ log_interval = 1
 eval_iters = 200
 eval_only = False # if True, script exits right after the first eval
 always_save_checkpoint = True # if True, always save a checkpoint after each eval
+log_flip_rate = False # if True, log the 1-bit sign flip rate of block weights at each eval (keeps a bool copy of them on the GPU)
 init_from = 'scratch' # 'scratch' or 'resume' or 'gpt2*'
 # wandb logging
 wandb_log = False # disabled by default
@@ -284,13 +285,14 @@ while True:
     if iter_num % eval_interval == 0 and master_process:
         losses = estimate_loss()
         print(f"step {iter_num}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f}")
-        # fraction of weights whose 1-bit sign changed since the previous evaluation (blank at the first one)
-        signs = block_weight_signs()
+        # fraction of weights whose 1-bit sign changed since the previous evaluation (blank at the first one or when disabled)
         flip_rate = ""
-        if prev_signs is not None:
-            flipped = sum((signs[n] != prev_signs[n]).sum().item() for n in signs)
-            flip_rate = f"{flipped / sum(s.numel() for s in signs.values()):.6f}"
-        prev_signs = signs
+        if log_flip_rate:
+            signs = block_weight_signs()
+            if prev_signs is not None:
+                flipped = sum((signs[n] != prev_signs[n]).sum().item() for n in signs)
+                flip_rate = f"{flipped / sum(s.numel() for s in signs.values()):.6f}"
+            prev_signs = signs
         with open(metrics_path, 'a') as f:
             f.write(f"{iter_num},{iter_num * tokens_per_iter},{losses['train']:.4f},{losses['val']:.4f},"
                     f"{math.exp(losses['train']):.3f},{math.exp(losses['val']):.3f},"
@@ -337,7 +339,9 @@ while True:
         scaler.scale(loss).backward()
     # clip the gradient; with grad_clip == 0 the norm is still measured (no clipping) for logging
     scaler.unscale_(optimizer)
-    grad_norms.append(torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip if grad_clip != 0.0 else float('inf')))
+    grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip if grad_clip != 0.0 else float('inf'))
+    if master_process: # only the master process logs and empties this list
+        grad_norms.append(grad_norm)
     # step the optimizer and scaler if training in fp16
     scaler.step(optimizer)
     scaler.update()

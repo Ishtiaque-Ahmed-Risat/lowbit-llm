@@ -179,7 +179,8 @@ if ckpts:
     import torch
 
     def load_weight(path):
-        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+        # mmap: only the one plotted layer is read from disk, not the whole checkpoint with optimizer state
+        ckpt = torch.load(path, map_location="cpu", weights_only=False, mmap=True)
         state = {k.removeprefix("_orig_mod."): v for k, v in ckpt["model"].items()}
         return state[HIST_LAYER].float(), ckpt["iter_num"]
 
