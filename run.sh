@@ -11,6 +11,7 @@
 #   ./run.sh w1a8    # BitNet: 1-bit weights, 8-bit activations (BitLinear)
 #   ./run.sh plot    # figures + summary.csv into $RESULTS_DIR/plots/
 #   ./run.sh all     # fp, w8a8, w1a8, then plot
+#   ./run.sh sample w1a8 "ROMEO:"   # generate text from a trained model, saved to $RESULTS_DIR/w1a8/samples.txt
 #
 # Every parameter below can be overridden from the environment, e.g.
 #   STEPS=3000 ./run.sh w1a8
@@ -32,6 +33,8 @@ CONFIG=${CONFIG:-config/train_shakespeare_char.py}   # official nanoGPT config: 
 DATASET=${DATASET:-shakespeare_char} # folder in data/ with train.bin and val.bin (uint16 token ids), optional meta.pkl
 RESULTS_DIR=${RESULTS_DIR:-results}  # runs go to $RESULTS_DIR/<fp|w8a8|w1a8>, plots to $RESULTS_DIR/plots
 DEVICE=${DEVICE:-$(python3 -c "import torch; print('cuda' if torch.cuda.is_available() else 'cpu')")}
+NUM_SAMPLES=${NUM_SAMPLES:-3}         # ./run.sh sample: number of texts
+MAX_NEW_TOKENS=${MAX_NEW_TOKENS:-300} # ./run.sh sample: tokens per text
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 # ---------------------------------------------------------------
 
@@ -59,6 +62,17 @@ train() {
         --batch_size="$BATCH_SIZE" --max_iters="$STEPS" --lr_decay_iters="$STEPS" \
         --eval_interval="$EVAL_INTERVAL" --eval_iters="$EVAL_ITERS" --log_interval="$LOG_INTERVAL" \
         --log_flip_rate=True --compile=False "$@" 2>&1 | tee "$out_dir/log.txt"
+}
+
+# sample <quant> [prompt]: generate text from $RESULTS_DIR/<quant>/ckpt.pt and save it next to the checkpoint
+sample() {
+    local dir="$RESULTS_DIR/$1"
+    if [ ! -f "$dir/ckpt.pt" ]; then
+        echo "no checkpoint in $dir/, train it first: ./run.sh $1" >&2
+        exit 1
+    fi
+    python3 sample.py --out_dir="$dir" --start="${2:-ROMEO:}" --device="$DEVICE" \
+        --num_samples="$NUM_SAMPLES" --max_new_tokens="$MAX_NEW_TOKENS" | tee "$dir/samples.txt"
 }
 
 # fail "<message>": print it and exit non-zero
@@ -93,9 +107,14 @@ case "${1:-}" in
     test) python3 test_bitlinear.py ;;
     data) data ;;
     fp|w8a8|w1a8) train "$1" "$RESULTS_DIR/$1" ;;
+    sample)
+        case "${2:-}" in
+            fp|w8a8|w1a8) sample "$2" "${3:-}" ;;
+            *) echo "usage: $0 sample {fp|w8a8|w1a8} [prompt]" >&2; exit 1 ;;
+        esac ;;
     plot) python3 plot.py --prefix "$RESULTS_DIR/" --outdir "$RESULTS_DIR/plots" ;;
     all)
         for quant in fp w8a8 w1a8; do train "$quant" "$RESULTS_DIR/$quant"; done
         python3 plot.py --prefix "$RESULTS_DIR/" --outdir "$RESULTS_DIR/plots" ;;
-    *) echo "usage: $0 {smoke [device]|test|data|fp|w8a8|w1a8|plot|all}" >&2; exit 1 ;;
+    *) echo "usage: $0 {smoke [device]|test|data|fp|w8a8|w1a8|plot|all|sample <model> [prompt]}" >&2; exit 1 ;;
 esac
