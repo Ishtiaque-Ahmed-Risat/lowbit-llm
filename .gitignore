@@ -13,3 +13,4 @@ venv/
 .venv/
 out-*/
 results/
+results-smoke/

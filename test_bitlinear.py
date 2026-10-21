@@ -83,3 +83,4 @@ for quant in ("fp", "w8a8", "w1a8"):
           loss.item() < first_loss.item(), f"{first_loss.item():.3f} -> {loss.item():.3f}")
 
 print(f"\n{'All checks passed.' if failures == 0 else f'{failures} check(s) FAILED.'}")
+raise SystemExit(1 if failures else 0)

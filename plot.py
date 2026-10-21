@@ -1,7 +1,7 @@
 """
 Figures for the fp / w8a8 / w1a8 (BitNet) comparison, from each run's metrics.csv, steps.csv and ckpt.pt.
 Run: python3 plot.py                                   (reads results/fp/, results/w8a8/, results/w1a8/, writes results/plots/)
-     python3 plot.py --prefix out-smoke- --outdir out-smoke-plots
+     python3 plot.py --prefix results-smoke/ --outdir results-smoke/plots
 Figures whose data is missing are skipped, so this also works while training is still running.
 """
 
