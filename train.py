@@ -219,12 +219,15 @@ def estimate_loss():
     model.eval()
     for split in ['train', 'val']:
         losses = torch.zeros(eval_iters)
+        accs = torch.zeros(eval_iters)
         for k in range(eval_iters):
             X, Y = get_batch(split)
             with ctx:
                 logits, loss = model(X, Y)
             losses[k] = loss.item()
+            accs[k] = (logits.argmax(dim=-1) == Y).float().mean().item()
         out[split] = losses.mean()
+        out[f'{split}_acc'] = accs.mean()
     model.train()
     return out
 
@@ -253,6 +256,23 @@ t0 = time.time()
 local_iter_num = 0 # number of iterations in the lifetime of this process
 raw_model = model.module if ddp else model # unwrap DDP container if needed
 running_mfu = -1.0
+metrics_path = os.path.join(out_dir, 'metrics.csv') # one row per evaluation
+steps_path = os.path.join(out_dir, 'steps.csv') # one row per log_interval
+if master_process and (init_from == 'scratch' or not os.path.exists(metrics_path)):
+    with open(metrics_path, 'w') as f:
+        f.write("step,tokens_seen,train_loss,val_loss,train_ppl,val_ppl,train_acc,val_acc,flip_rate,lr,elapsed_s\n")
+    with open(steps_path, 'w') as f:
+        f.write("step,batch_loss,grad_norm_mean,grad_norm_max,step_ms\n")
+grad_norms = [] # pre-clipping gradient norms since the last log line
+
+def block_weight_signs():
+    # sign of (W - mean(W)) for every Linear inside the Transformer blocks: exactly BitNet's 1-bit weight pattern
+    return {name: (m.weight.detach() - m.weight.detach().mean()) > 0
+            for name, m in raw_model.named_modules()
+            if isinstance(m, torch.nn.Linear) and name.startswith('transformer.h.')}
+
+prev_signs = None
+train_start = time.time()
 while True:
 
     # determine and set the learning rate for this iteration
@@ -264,6 +284,17 @@ while True:
     if iter_num % eval_interval == 0 and master_process:
         losses = estimate_loss()
         print(f"step {iter_num}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f}")
+        # fraction of weights whose 1-bit sign changed since the previous evaluation (blank at the first one)
+        signs = block_weight_signs()
+        flip_rate = ""
+        if prev_signs is not None:
+            flipped = sum((signs[n] != prev_signs[n]).sum().item() for n in signs)
+            flip_rate = f"{flipped / sum(s.numel() for s in signs.values()):.6f}"
+        prev_signs = signs
+        with open(metrics_path, 'a') as f:
+            f.write(f"{iter_num},{iter_num * tokens_per_iter},{losses['train']:.4f},{losses['val']:.4f},"
+                    f"{math.exp(losses['train']):.3f},{math.exp(losses['val']):.3f},"
+                    f"{losses['train_acc']:.4f},{losses['val_acc']:.4f},{flip_rate},{lr:.6g},{time.time() - train_start:.1f}\n")
         if wandb_log:
             wandb.log({
                 "iter": iter_num,
@@ -304,10 +335,9 @@ while True:
         X, Y = get_batch('train')
         # backward pass, with gradient scaling if training in fp16
         scaler.scale(loss).backward()
-    # clip the gradient
-    if grad_clip != 0.0:
-        scaler.unscale_(optimizer)
-        torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+    # clip the gradient; with grad_clip == 0 the norm is still measured (no clipping) for logging
+    scaler.unscale_(optimizer)
+    grad_norms.append(torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip if grad_clip != 0.0 else float('inf')))
     # step the optimizer and scaler if training in fp16
     scaler.step(optimizer)
     scaler.update()
@@ -326,6 +356,10 @@ while True:
             mfu = raw_model.estimate_mfu(batch_size * gradient_accumulation_steps, dt)
             running_mfu = mfu if running_mfu == -1.0 else 0.9*running_mfu + 0.1*mfu
         print(f"iter {iter_num}: loss {lossf:.4f}, time {dt*1000:.2f}ms, mfu {running_mfu*100:.2f}%")
+        norms = torch.stack(grad_norms)
+        with open(steps_path, 'a') as f:
+            f.write(f"{iter_num},{lossf:.4f},{norms.mean().item():.4f},{norms.max().item():.4f},{dt*1000:.1f}\n")
+        grad_norms = []
     iter_num += 1
     local_iter_num += 1
 
