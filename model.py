@@ -26,15 +26,54 @@ class LayerNorm(nn.Module):
     def forward(self, input):
         return F.layer_norm(input, self.weight.shape, self.weight, self.bias, 1e-5)
 
+class BitLinear(nn.Linear):
+    """ nn.Linear with fake-quantized weights and 8-bit activations, following BitNet (arXiv:2310.11453, Eq. 1-12).
+    weight_bits=1 is BitNet's W1A8; weight_bits=8 gives a W8A8 counterpart with the same activation path. """
+
+    def __init__(self, in_features, out_features, bias=False, weight_bits=1, act_bits=8):
+        super().__init__(in_features, out_features, bias=bias)
+        self.weight_bits = weight_bits
+        self.Qb = 2 ** (act_bits - 1)
+        # SubLN (Eq. 12): parameter-free LayerNorm before activation quantization, keeps Var(y) ~ 1
+        self.sub_ln = nn.LayerNorm(in_features, elementwise_affine=False)
+
+    def quantize_activations(self, x):
+        # Eq. 4-5: per-tensor absmax to the int8 grid, dequantized back (fake quantization)
+        gamma = x.abs().max().clamp(min=1e-5)
+        return (x * self.Qb / gamma).round().clamp(-self.Qb + 1, self.Qb - 1) * gamma / self.Qb
+
+    def quantize_weights(self, w):
+        if self.weight_bits == 1:
+            # Eq. 1-3 and 12: zero-mean, then sign with Sign(0) = -1, scaled by beta = mean|W|
+            alpha = w.mean()
+            beta = w.abs().mean()
+            return ((w - alpha > 0).to(w.dtype) * 2 - 1) * beta
+        q_max = 2 ** (self.weight_bits - 1) - 1
+        scale = w.abs().max().clamp(min=1e-5) / q_max
+        return (w / scale).round().clamp(-q_max, q_max) * scale
+
+    def forward(self, x):
+        x = self.sub_ln(x)
+        # straight-through estimator: quantized values forward, identity gradient backward
+        x = x + (self.quantize_activations(x) - x).detach()
+        w = self.weight + (self.quantize_weights(self.weight) - self.weight).detach()
+        return F.linear(x, w, self.bias)
+
+def make_linear(config, in_features, out_features):
+    if config.quant == 'fp':
+        return nn.Linear(in_features, out_features, bias=config.bias)
+    weight_bits = {'w8a8': 8, 'w1a8': 1}[config.quant]
+    return BitLinear(in_features, out_features, bias=config.bias, weight_bits=weight_bits)
+
 class CausalSelfAttention(nn.Module):
 
     def __init__(self, config):
         super().__init__()
         assert config.n_embd % config.n_head == 0
         # key, query, value projections for all heads, but in a batch
-        self.c_attn = nn.Linear(config.n_embd, 3 * config.n_embd, bias=config.bias)
+        self.c_attn = make_linear(config, config.n_embd, 3 * config.n_embd)
         # output projection
-        self.c_proj = nn.Linear(config.n_embd, config.n_embd, bias=config.bias)
+        self.c_proj = make_linear(config, config.n_embd, config.n_embd)
         # regularization
         self.attn_dropout = nn.Dropout(config.dropout)
         self.resid_dropout = nn.Dropout(config.dropout)
@@ -79,9 +118,9 @@ class MLP(nn.Module):
 
     def __init__(self, config):
         super().__init__()
-        self.c_fc    = nn.Linear(config.n_embd, 4 * config.n_embd, bias=config.bias)
+        self.c_fc    = make_linear(config, config.n_embd, 4 * config.n_embd)
         self.gelu    = nn.GELU()
-        self.c_proj  = nn.Linear(4 * config.n_embd, config.n_embd, bias=config.bias)
+        self.c_proj  = make_linear(config, 4 * config.n_embd, config.n_embd)
         self.dropout = nn.Dropout(config.dropout)
 
     def forward(self, x):
@@ -114,6 +153,7 @@ class GPTConfig:
     n_embd: int = 768
     dropout: float = 0.0
     bias: bool = True # True: bias in Linears and LayerNorms, like GPT-2. False: a bit better and faster
+    quant: str = 'fp' # 'fp' (nn.Linear), 'w8a8' or 'w1a8' (BitLinear) inside the Transformer blocks
 
 class GPT(nn.Module):
 
