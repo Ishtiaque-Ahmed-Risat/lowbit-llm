@@ -27,7 +27,7 @@ class LayerNorm(nn.Module):
         return F.layer_norm(input, self.weight.shape, self.weight, self.bias, 1e-5)
 
 class BitLinear(nn.Linear):
-    """ nn.Linear with fake-quantized weights and 8-bit activations, following BitNet (arXiv:2310.11453, Eq. 1-12).
+    """ nn.Linear with simulated low-bit weights and 8-bit activations, following BitNet (arXiv:2310.11453, Eq. 1-12).
     weight_bits=1 is BitNet's W1A8; weight_bits=8 gives a W8A8 counterpart with the same activation path. """
 
     def __init__(self, in_features, out_features, bias=False, weight_bits=1, act_bits=8):
@@ -38,7 +38,7 @@ class BitLinear(nn.Linear):
         self.sub_ln = nn.LayerNorm(in_features, elementwise_affine=False)
 
     def quantize_activations(self, x):
-        # Eq. 4-5: per-tensor absmax to the int8 grid, dequantized back (fake quantization)
+        # Eq. 4-5: per-tensor absmax to the int8 grid, dequantized back (simulated quantization)
         gamma = x.abs().max().clamp(min=1e-5)
         return (x * self.Qb / gamma).round().clamp(-self.Qb + 1, self.Qb - 1) * gamma / self.Qb
 

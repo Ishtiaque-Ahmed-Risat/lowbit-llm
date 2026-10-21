@@ -134,7 +134,7 @@ if has("metrics", "elapsed_s"):
         _, minutes = column(run["metrics"], "elapsed_s")
         _, val = column(run["metrics"], "val_loss")
         ax.plot([m / 60 for m in minutes], val, label=run["label"], color=run["color"])
-    ax.set(title="Validation loss vs. training time (fake quantization, plain PyTorch)",
+    ax.set(title="Validation loss vs. training time (simulated quantization, plain PyTorch)",
            xlabel="Wall-clock time (minutes)", ylabel="Validation loss")
     ax.legend()
     save(fig, "loss_vs_time.png")
