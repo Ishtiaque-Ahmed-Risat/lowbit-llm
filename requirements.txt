@@ -1,0 +1,12 @@
+# core: training, BitLinear, plots, tests, Tiny Shakespeare download, sampling
+torch>=2.6
+numpy
+matplotlib
+requests
+tiktoken
+
+# optional: GPT-2 BPE datasets (OpenWebText), loading OpenAI GPT-2 weights, logging
+# datasets
+# transformers
+# wandb
+# tqdm
