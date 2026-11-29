@@ -18,7 +18,6 @@ pip install -r requirements.txt
 STEPS=3000 ./run.sh w1a8                    # one model, more steps
 ./run.sh sample w1a8 "ROMEO:"               # generate text, saved to results/w1a8/samples.txt
 RESULTS_DIR=results/exp1 ./run.sh all       # separate output folder per experiment
-DATASET=shakespeare RESULTS_DIR=results/bpe ./run.sh all   # another dataset in data/
 ```
 
 All modes and settings are listed at the top of [`run.sh`](run.sh).

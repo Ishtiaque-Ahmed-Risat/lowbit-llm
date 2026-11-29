@@ -5,8 +5,7 @@ matplotlib
 requests
 tiktoken
 
-# optional: GPT-2 BPE datasets (OpenWebText), loading OpenAI GPT-2 weights, logging
-# datasets
+# optional: loading OpenAI GPT-2 weights, logging
 # transformers
 # wandb
 # tqdm

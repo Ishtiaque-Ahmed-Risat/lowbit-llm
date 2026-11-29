@@ -16,7 +16,6 @@
 # Every parameter below can be overridden from the environment, e.g.
 #   STEPS=3000 ./run.sh w1a8
 #   DEVICE=cpu ./run.sh smoke
-#   DATASET=shakespeare RESULTS_DIR=results/shakespeare ./run.sh all   # GPT-2 BPE tokens instead of characters
 #
 # Optional, in a second terminal, to watch the GPU temperature:
 #   watch -n 5 nvidia-smi --query-gpu=temperature.gpu,clocks.sm --format=csv
