@@ -7,31 +7,18 @@ Figures whose data is missing are skipped, so this also works while training is 
 
 import argparse
 import csv
-import glob
 import math
 import os
 
 import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib import font_manager
 
-# style "C": soft gray card, deck colors (Office theme of the seminar slides), Lato font
-NAVY = "#0E2841"
-for font_file in glob.glob("/usr/share/fonts/truetype/lato/Lato-*.ttf"):
-    font_manager.fontManager.addfont(font_file)
-plt.rcParams.update({
-    "font.family": "Lato", "figure.facecolor": "white", "axes.facecolor": "#F2F2F2",
-    "axes.spines.top": False, "axes.spines.right": False, "axes.spines.left": False, "axes.spines.bottom": False,
-    "axes.grid": True, "grid.color": "white", "grid.linewidth": 1.5, "axes.axisbelow": True,
-    "text.color": NAVY, "axes.labelcolor": NAVY, "axes.titlecolor": NAVY, "xtick.color": NAVY, "ytick.color": NAVY,
-    "xtick.major.size": 0, "ytick.major.size": 0, "xtick.minor.size": 0, "ytick.minor.size": 0, "legend.frameon": False, "lines.linewidth": 2.2,
-})
+from style import COLORS, readable_log_y
 
 RUNS = [
-    ("fp", "FP baseline (bf16)", "#156082"),
-    ("w8a8", "W8A8 (8-bit weights)", "#4EA72E"),
-    ("w1a8", "BitNet W1A8 (1-bit weights)", "#E97132"),
+    ("fp", "FP baseline (bf16)", COLORS["fp"]),
+    ("w8a8", "W8A8 (8-bit weights)", COLORS["w8a8"]),
+    ("w1a8", "BitNet W1A8 (1-bit weights)", COLORS["w1a8"]),
 ]
 HIST_LAYER = "transformer.h.0.mlp.c_fc.weight"
 
@@ -86,13 +73,6 @@ def line_plot(ax, rows_key, key, **kwargs):
 def has(rows_key, key):
     return any(column(run[rows_key], key)[0] for run in runs)
 
-
-def readable_log_y(ax):
-    # log scale with plain-number tick labels at 1, 2, 5 x 10^k
-    ax.set_yscale("log")
-    ax.yaxis.set_major_locator(matplotlib.ticker.LogLocator(subs=(1.0, 2.0, 5.0)))
-    ax.yaxis.set_major_formatter(matplotlib.ticker.FormatStrFormatter("%g"))
-    ax.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
 
 
 # 1. loss (main result)

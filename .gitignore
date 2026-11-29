@@ -12,5 +12,6 @@ env/
 venv/
 .venv/
 out-*/
-results/
+results/*
+!results/summary/
 results-smoke/

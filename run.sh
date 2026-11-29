@@ -12,6 +12,8 @@
 #   ./run.sh plot    # figures + summary.csv into $RESULTS_DIR/plots/
 #   ./run.sh all     # fp, w8a8, w1a8, then plot
 #   ./run.sh sample w1a8 "ROMEO:"   # generate text from a trained model, saved to $RESULTS_DIR/w1a8/samples.txt
+#   ./run.sh ptq     # quantize the trained FP model afterwards (PTQ) vs. the trained W8A8/W1A8 models (QAT),
+#                    # full validation set, into $RESULTS_DIR/summary/ptq.csv and ptq.png (needs fp, w8a8, w1a8 first)
 #
 # Every parameter below can be overridden from the environment, e.g.
 #   STEPS=3000 ./run.sh w1a8
@@ -111,9 +113,10 @@ case "${1:-}" in
             fp|w8a8|w1a8) sample "$2" "${3:-}" ;;
             *) echo "usage: $0 sample {fp|w8a8|w1a8} [prompt]" >&2; exit 1 ;;
         esac ;;
+    ptq) python3 ptq_eval.py --results "$RESULTS_DIR" --outdir "$RESULTS_DIR/summary" --device "$DEVICE" ;;
     plot) python3 plot.py --prefix "$RESULTS_DIR/" --outdir "$RESULTS_DIR/plots" ;;
     all)
         for quant in fp w8a8 w1a8; do train "$quant" "$RESULTS_DIR/$quant"; done
         python3 plot.py --prefix "$RESULTS_DIR/" --outdir "$RESULTS_DIR/plots" ;;
-    *) echo "usage: $0 {smoke [device]|test|data|fp|w8a8|w1a8|plot|all|sample <model> [prompt]}" >&2; exit 1 ;;
+    *) echo "usage: $0 {smoke [device]|test|data|fp|w8a8|w1a8|plot|ptq|all|sample <model> [prompt]}" >&2; exit 1 ;;
 esac

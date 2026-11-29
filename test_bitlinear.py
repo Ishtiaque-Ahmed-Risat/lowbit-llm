@@ -65,7 +65,40 @@ for bits in (1, 8):
     check(f"W{bits}A8 STE: gradient flows back to the input",
           inp.grad is not None and inp.grad.abs().sum().item() > 0)
 
-# 6. Full tiny GPT: loss goes down on a fixed batch for every variant
+# 6. Options used for post-training quantization (ptq_eval.py): 4-bit weights, no activation quantization, no SubLN
+layer4 = BitLinear(64, 32, weight_bits=4)
+w4 = layer4.weight.detach()
+w4_levels = layer4.quantize_weights(w4) / (w4.abs().max() / 7)
+check("4-bit weights land on integer levels in [-7, 7]",
+      torch.allclose(w4_levels, w4_levels.round(), atol=1e-4) and w4_levels.round().abs().max().item() <= 7,
+      f"used {torch.unique(w4_levels.round()).numel()} levels")
+
+x = torch.randn(4, 16, 64)
+with torch.no_grad():
+    default = BitLinear(64, 32, weight_bits=1)
+    ln_x = torch.nn.functional.layer_norm(x, (64,))
+    expected = torch.nn.functional.linear(default.quantize_activations(ln_x), default.quantize_weights(default.weight))
+    check("default BitLinear = SubLN, then 8-bit activations, then 1-bit weights (unchanged)",
+          torch.allclose(default(x), expected, atol=1e-5))
+
+    no_ln = BitLinear(64, 32, weight_bits=1, sub_ln=False)
+    no_ln.load_state_dict(default.state_dict())
+    expected = torch.nn.functional.linear(no_ln.quantize_activations(x), no_ln.quantize_weights(no_ln.weight))
+    check("sub_ln=False skips SubLN, keeps the quantizers", torch.allclose(no_ln(x), expected, atol=1e-5))
+
+    weights_only = BitLinear(64, 32, weight_bits=1, act_bits=None, sub_ln=False)
+    weights_only.load_state_dict(default.state_dict())
+    expected = torch.nn.functional.linear(x, weights_only.quantize_weights(weights_only.weight))
+    check("act_bits=None leaves activations unquantized", torch.allclose(weights_only(x), expected, atol=1e-5))
+
+    fp = torch.nn.Linear(64, 32, bias=False)
+    w8_only = BitLinear(64, 32, bias=False, weight_bits=8, act_bits=None, sub_ln=False)
+    w8_only.load_state_dict(fp.state_dict())
+    rel_err = ((w8_only(x) - fp(x)).norm() / fp(x).norm()).item()
+    check("nn.Linear weights load into BitLinear; 8-bit weights stay within 1% of it", rel_err < 0.01,
+          f"relative error {rel_err:.5f}")
+
+# 7. Full tiny GPT: loss goes down on a fixed batch for every variant
 batch = torch.randint(0, 65, (8, 33))
 inputs, targets = batch[:, :-1].contiguous(), batch[:, 1:].contiguous()
 for quant in ("fp", "w8a8", "w1a8"):

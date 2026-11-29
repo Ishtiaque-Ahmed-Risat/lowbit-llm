@@ -28,14 +28,16 @@ class LayerNorm(nn.Module):
 
 class BitLinear(nn.Linear):
     """ nn.Linear with simulated low-bit weights and 8-bit activations, following BitNet (arXiv:2310.11453, Eq. 1-12).
-    weight_bits=1 is BitNet's W1A8; weight_bits=8 gives a W8A8 counterpart with the same activation path. """
+    weight_bits=1 is BitNet's W1A8; weight_bits >= 2 uses absmax weights (W8A8 counterpart, W4A8, ...).
+    act_bits=None leaves activations unquantized. sub_ln=False drops SubLN, for post-training quantization
+    of a model that was trained without it (ptq_eval.py). """
 
-    def __init__(self, in_features, out_features, bias=False, weight_bits=1, act_bits=8):
+    def __init__(self, in_features, out_features, bias=False, weight_bits=1, act_bits=8, sub_ln=True):
         super().__init__(in_features, out_features, bias=bias)
         self.weight_bits = weight_bits
-        self.Qb = 2 ** (act_bits - 1)
+        self.Qb = 2 ** (act_bits - 1) if act_bits else None
         # SubLN (Eq. 12): parameter-free LayerNorm before activation quantization, keeps Var(y) ~ 1
-        self.sub_ln = nn.LayerNorm(in_features, elementwise_affine=False)
+        self.sub_ln = nn.LayerNorm(in_features, elementwise_affine=False) if sub_ln else nn.Identity()
 
     def quantize_activations(self, x):
         # Eq. 4-5: per-tensor absmax to the int8 grid, dequantized back (simulated quantization)
@@ -55,7 +57,8 @@ class BitLinear(nn.Linear):
     def forward(self, x):
         x = self.sub_ln(x)
         # straight-through estimator: quantized values forward, identity gradient backward
-        x = x + (self.quantize_activations(x) - x).detach()
+        if self.Qb:
+            x = x + (self.quantize_activations(x) - x).detach()
         w = self.weight + (self.quantize_weights(self.weight) - self.weight).detach()
         return F.linear(x, w, self.bias)
 
