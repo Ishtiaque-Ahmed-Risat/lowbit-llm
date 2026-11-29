@@ -14,6 +14,7 @@
 #   ./run.sh sample w1a8 "ROMEO:"   # generate text from a trained model, saved to $RESULTS_DIR/w1a8/samples.txt
 #   ./run.sh ptq     # quantize the trained FP model afterwards (PTQ) vs. the trained W8A8/W1A8 models (QAT),
 #                    # full validation set, into $RESULTS_DIR/summary/ptq.csv and ptq.png (needs fp, w8a8, w1a8 first)
+#   ./run.sh energy  # energy estimates (arithmetic only, then SCALE-Sim with memory), see energy/README.md
 #
 # Every parameter below can be overridden from the environment, e.g.
 #   STEPS=3000 ./run.sh w1a8
@@ -114,9 +115,10 @@ case "${1:-}" in
             *) echo "usage: $0 sample {fp|w8a8|w1a8} [prompt]" >&2; exit 1 ;;
         esac ;;
     ptq) python3 ptq_eval.py --results "$RESULTS_DIR" --outdir "$RESULTS_DIR/summary" --device "$DEVICE" ;;
+    energy) python3 energy/arithmetic.py && python3 energy/simulate.py ;;
     plot) python3 plot.py --prefix "$RESULTS_DIR/" --outdir "$RESULTS_DIR/plots" ;;
     all)
         for quant in fp w8a8 w1a8; do train "$quant" "$RESULTS_DIR/$quant"; done
         python3 plot.py --prefix "$RESULTS_DIR/" --outdir "$RESULTS_DIR/plots" ;;
-    *) echo "usage: $0 {smoke [device]|test|data|fp|w8a8|w1a8|plot|ptq|all|sample <model> [prompt]}" >&2; exit 1 ;;
+    *) echo "usage: $0 {smoke [device]|test|data|fp|w8a8|w1a8|plot|ptq|energy|all|sample <model> [prompt]}" >&2; exit 1 ;;
 esac

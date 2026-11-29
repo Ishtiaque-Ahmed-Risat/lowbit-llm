@@ -18,6 +18,7 @@ pip install -r requirements.txt
 STEPS=3000 ./run.sh w1a8                    # one model, more steps
 ./run.sh sample w1a8 "ROMEO:"               # generate text, saved to results/w1a8/samples.txt
 ./run.sh ptq                                # quantize the trained FP model afterwards vs. the trained models
+./run.sh energy                             # energy estimates, see energy/README.md (needs SCALE-Sim)
 RESULTS_DIR=results/exp1 ./run.sh all       # separate output folder per experiment
 ```
 
